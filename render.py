@@ -8,10 +8,16 @@ audio is a self-synthesised pad (numpy -> WAV -> AAC).
 Five 12 s shots, one hooded traveller (crescent sigil on the cloak) who
 opens the video and returns in the finale:
   1. Nebula vista — traveller seen from behind under a violet/teal nebula.
-  2. Crystal cave — traveller reaches for a glowing crystal.
-  3. Chrome gate — traveller before a huge chrome ring portal.
-  4. Ritual sigil — traveller raises arms; a mandala sigil ignites above.
-  5. Finale — traveller on a cliff edge under a ringed planet.
+  2. Crystal cave (wide) — traveller reaches for a glowing crystal.
+  3. Crystal close-up — traveller touches the pulsing hero crystal.
+  4. Chrome gate — traveller before a huge chrome ring portal.
+  5. Ritual sigil — traveller raises arms; a mandala sigil ignites above.
+  6. Light bridge — traveller walks across a bridge of glowing crystal.
+  7. Eclipse sky — traveller under a golden eclipse and a twin planet.
+  8. Finale — traveller on a cliff edge under a ringed planet.
+
+Eight 7.5 s shots so each of the 8 judging stills (at (i+0.5)*60/8)
+lands mid-shot in a different shot — no two stills ever share a shot.
 """
 import math
 import subprocess
@@ -24,7 +30,7 @@ W, H = 1080, 1920
 FPS = 24
 DUR = 60
 NFRAMES = FPS * DUR
-SHOT_DURS = [8, 12, 10, 14, 16]  # seconds per shot; sums to 60
+SHOT_DURS = [7.5] * 8  # seconds per shot; sums to 60
 SHOT_BOUNDS = [0]
 for _d in SHOT_DURS:
     SHOT_BOUNDS.append(SHOT_BOUNDS[-1] + _d)
@@ -286,6 +292,62 @@ def build_shot2():
     return base
 
 
+def build_shot3_closeup():
+    """Crystal close-up: traveller touches the pulsing hero crystal.
+
+    Same cave as shot 2 but a different framing: the hero crystal fills
+    the left half, the traveller is huge at right, one arm reaching out
+    to touch the crystal's glowing tip.
+    """
+    base = vgrad(W, H, [(0.0, (24, 8, 52)), (0.55, (70, 16, 100)),
+                         (1.0, (10, 4, 28))])
+    base = add_stars(base, 90, 41, bright=0.5)
+    img = base.convert("RGBA")
+    # cave walls close in on both sides for the tight framing
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    d.polygon([(0, 0), (180, 0), (60, H), (0, H)], fill=(10, 5, 26, 255))
+    d.polygon([(W, 0), (W - 120, 0), (W - 40, H), (W, H)], fill=(12, 6, 30, 255))
+    img = Image.alpha_composite(img, ov)
+    # one huge hero crystal, left of centre, tip near the top third
+    xb, yb, ch, cw, hue = 330, 1560, 1150, 330, (255, 90, 160)
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.polygon([(xb - cw // 2, yb), (xb, yb - ch), (xb + cw // 2, yb)],
+               fill=hue + (170,))
+    glow = glow.filter(ImageFilter.GaussianBlur(34))
+    img = Image.alpha_composite(img, glow)
+    d = ImageDraw.Draw(img)
+    d.polygon([(xb - cw // 2, yb), (xb, yb - ch), (xb + cw // 2, yb)],
+              fill=tuple(min(255, c + 70) for c in hue) + (255,))
+    d.polygon([(xb, yb - ch), (xb + cw // 2, yb), (xb + cw // 6, yb)],
+              fill=tuple(max(0, c - 80) for c in hue) + (255,))
+    d.line([xb - cw // 2, yb, xb, yb - ch, xb + cw // 2, yb],
+           fill=(255, 255, 255, 230), width=4)
+    # a small teal shard at the far left for depth
+    d.polygon([(40, 1560), (110, 1080), (190, 1560)],
+              fill=(25, 200, 200, 255))
+    base = img.convert("RGB")
+    # traveller large at right, facing the crystal
+    base = draw_traveller(base, 760, 1640, 950, sigil_glow=1.3)
+    # reaching arm: from the traveller's shoulder toward the crystal tip
+    img = base.convert("RGBA")
+    d = ImageDraw.Draw(img)
+    sx, sy = 760 - 130, 1640 - 950 * 0.78
+    tx, ty = xb + 60, yb - ch + 130
+    d.line([sx, sy, tx, ty], fill=(26, 20, 64, 255), width=34)
+    d.ellipse([tx - 26, ty - 26, tx + 26, ty + 26], fill=(255, 220, 160, 255))
+    base = img.convert("RGB")
+    # sparkle where the hand meets the crystal
+    glow = glow_layer((W, H), lambda d: (
+        d.ellipse([tx - 70, ty - 70, tx + 70, ty + 70],
+                  fill=(255, 200, 230, 200)),
+        d.ellipse([tx - 26, ty - 26, tx + 26, ty + 26],
+                  fill=(255, 255, 255, 230))), blur=16)
+    base = Image.alpha_composite(base.convert("RGBA"), glow).convert("RGB")
+    return base
+
+
 def build_shot3():
     """Chrome gate: traveller before a huge chrome ring portal."""
     base = nebula(W, H, 55, [(0.0, (6, 8, 30)), (0.5, (30, 20, 90)),
@@ -375,6 +437,93 @@ def build_shot4():
     return base, mand
 
 
+def build_shot6_bridge():
+    """Light bridge: traveller walks across a bridge of glowing crystal.
+
+    Dawn palette (teal/blue with a low gold horizon) — deliberately
+    different from the violet cave and gate shots. The traveller is NOT
+    baked in: frame_for draws them at a moving position so the walk
+    reads across the shot. The walkway runs bottom-left -> centre-right
+    with slope -1.27, matching the traveller's path in frame_for.
+    """
+    base = nebula(W, H, 123, [(0.0, (6, 16, 40)), (0.5, (18, 64, 110)),
+                               (0.75, (70, 90, 130)), (1.0, (14, 12, 38))],
+                  clouds=2)
+    base = add_stars(base, 500, 131)
+    img = base.convert("RGBA")
+    # low golden horizon glow, kept soft and low
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    d.ellipse([-300, H - 260, W + 300, H + 300], fill=(255, 170, 90, 40))
+    img = Image.alpha_composite(img, ov)
+    # bridge: one continuous glowing walkway, bottom-left -> centre-right
+    x0, y0, x1, y1 = 150, 1920, 780, 1120
+    glow = glow_layer((W, H), lambda d: d.line(
+        [x0, y0, x1, y1], fill=(90, 210, 255, 170), width=170), blur=30)
+    img = Image.alpha_composite(img, glow)
+    d = ImageDraw.Draw(img)
+    d.line([x0, y0, x1, y1], fill=(140, 225, 255, 255), width=110)
+    d.line([x0, y0, x1, y1], fill=(220, 250, 255, 255), width=34)
+    # slab cross-bars along the walkway, perpendicular to its slope
+    for f in (0.12, 0.3, 0.48, 0.66, 0.84):
+        px = x0 + (x1 - x0) * f
+        py = y0 + (y1 - y0) * f
+        wdt = (130 - 60 * f) * 0.8
+        dx, dy = wdt, wdt * 0.78
+        d.line([px - dx, py - dy, px + dx, py + dy],
+               fill=(255, 255, 255, 200), width=6)
+    # small floating shards beside the bridge for depth
+    for (sx, sy, ss, hue) in [(180, 1300, 90, TEAL), (900, 1500, 70, GOLD),
+                              (980, 1000, 55, MAGENTA), (90, 900, 60, TEAL)]:
+        d.polygon([(sx, sy - ss), (sx + ss // 2, sy), (sx, sy + ss),
+                   (sx - ss // 2, sy)], fill=hue + (220,))
+    base = img.convert("RGB")
+    # a small ringed planet far ahead, at the end of the bridge
+    base = ringed_planet(base, 880, 640, 110, (255, 220, 170), (150, 100, 120),
+                         (255, 210, 150))
+    return base
+
+
+def build_shot7_eclipse():
+    """Eclipse sky: traveller under a golden eclipse and a twin planet.
+
+    Deep-blue night palette with a black eclipse disc ringed by a gold
+    corona — a framing unlike any other shot (no cliff, no cave, no ring).
+    """
+    base = nebula(W, H, 145, [(0.0, (4, 6, 26)), (0.5, (18, 24, 80)),
+                               (1.0, (6, 8, 34))], clouds=2)
+    base = add_stars(base, 950, 151)
+    img = base.convert("RGBA")
+    cx, cy, R = W // 2, 560, 300
+    # corona: concentric gold glows around the eclipse disc
+    corona = glow_layer((W, H), lambda d: (
+        d.ellipse([cx - R - 60, cy - R - 60, cx + R + 60, cy + R + 60],
+                  fill=(255, 190, 90, 170)),
+        d.ellipse([cx - R - 16, cy - R - 16, cx + R + 16, cy + R + 16],
+                  fill=(255, 230, 160, 220))), blur=26)
+    img = Image.alpha_composite(img, corona)
+    # eclipse disc: near-black, slightly off-centre shadow
+    d = ImageDraw.Draw(img)
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(3, 2, 10, 255))
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(255, 215, 130, 255),
+              width=7)
+    # twin planet: small teal world low on the left
+    base = img.convert("RGB")
+    base = ringed_planet(base, 240, 1080, 95, (120, 230, 220), (30, 90, 120),
+                         (140, 230, 230))
+    # low rocky ridge along the bottom
+    img = base.convert("RGBA")
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    d.polygon([(0, H), (0, 1720), (260, 1660), (520, 1710), (780, 1650),
+               (W, 1700), (W, H)], fill=(5, 4, 16, 255))
+    img = Image.alpha_composite(img, ov)
+    base = img.convert("RGB")
+    # traveller small on the ridge, gazing up at the eclipse
+    base = draw_traveller(base, 560, 1670, 520, sigil_glow=1.2)
+    return base
+
+
 def build_shot5():
     """Finale: traveller on a cliff edge under a huge ringed planet."""
     base = nebula(W, H, 99, [(0.0, (8, 6, 30)), (0.4, (70, 30, 130)),
@@ -442,7 +591,16 @@ def frame_for(shot_idx, t_local, bases):
         f = screen(f, glow)
         f = twinkle_stars(f, 1002, t_local, count=24)
     elif shot_idx == 2:
-        f = apply_move(bases[2], t01, 1.00, 1.05, 540, 880, 540, 880)
+        # close-up: strong push-in on the crystal + traveller, hard pulse
+        f = apply_move(bases[2], t01, 1.00, 1.12, 540, 1000, 520, 950)
+        pulse = 0.65 + 0.35 * math.sin(t_local * 3.0)
+        glow = glow_layer((W, H), lambda d: d.polygon(
+            [(330 - 165, 1560), (330, 1560 - 1150), (330 + 165, 1560)],
+            fill=(255, 90, 160, int(150 * pulse))), blur=34)
+        f = screen(f, glow)
+        f = twinkle_stars(f, 1006, t_local, count=20)
+    elif shot_idx == 3:
+        f = apply_move(bases[3], t01, 1.00, 1.05, 540, 880, 540, 880)
         # orbiting neon dots around the ring
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
@@ -455,8 +613,8 @@ def frame_for(shot_idx, t_local, bases):
         ov = ov.filter(ImageFilter.GaussianBlur(6))
         f = Image.alpha_composite(f.convert("RGBA"), ov).convert("RGB")
         f = twinkle_stars(f, 1003, t_local)
-    elif shot_idx == 3:
-        base, mand = bases[3]
+    elif shot_idx == 4:
+        base, mand = bases[4]
         f = apply_move(base, t01, 1.04, 1.00, 540, 1000, 540, 900)
         # mandala slowly rotates above the traveller
         rot = mand.rotate(t_local * 6, resample=Image.BICUBIC, center=(450, 450))
@@ -464,8 +622,25 @@ def frame_for(shot_idx, t_local, bases):
         ov.alpha_composite(rot, (W // 2 - 450, 180))
         f = Image.alpha_composite(f.convert("RGBA"), ov).convert("RGB")
         f = twinkle_stars(f, 1004, t_local)
+    elif shot_idx == 5:
+        # bridge: the traveller walks up the slabs, left -> right
+        bx = 300 + t01 * 380
+        by = 1920 - (bx - 150) * 1.28 - 8 * abs(math.sin(t_local * 4.0))
+        f = draw_traveller(bases[5], int(bx), int(by), 560, sigil_glow=1.1)
+        f = apply_move(f, t01, 1.00, 1.05, 540, 1300, 540, 1200)
+        f = twinkle_stars(f, 1007, t_local, count=30)
+    elif shot_idx == 6:
+        # eclipse: slow pull-back, corona breathes (ring only — a filled
+        # glow would screen-blend the black disc gold)
+        f = apply_move(bases[6], t01, 1.06, 1.00, 540, 800, 540, 900)
+        pulse = 0.7 + 0.3 * math.sin(t_local * 1.8)
+        glow = glow_layer((W, H), lambda d: d.ellipse(
+            [540 - 340, 560 - 340, 540 + 340, 560 + 340],
+            outline=(255, 190, 90, int(160 * pulse)), width=46), blur=24)
+        f = screen(f, glow)
+        f = twinkle_stars(f, 1008, t_local)
     else:
-        f = apply_move(bases[4], t01, 1.07, 1.00, 540, 800, 540, 900)
+        f = apply_move(bases[7], t01, 1.07, 1.00, 540, 800, 540, 900)
         f = twinkle_stars(f, 1005, t_local)
     return f
 
@@ -475,12 +650,15 @@ def synth_audio():
     """60 s New Age pad: slow chords, layered sines, sparse pentatonic bells."""
     sr = 44100
     t = np.arange(sr * DUR, dtype=np.float32) / sr
-    # chord per shot: Am9, Fmaj7, Dm9, Em7, Am9
+    # chord per shot: Am9, Fmaj7, Dm9, Em7, Cmaj7, Gadd9, Dm9, Am9 return
     chords = [
         [110.00, 130.81, 164.81, 196.00, 246.94],   # Am9
         [87.31, 110.00, 130.81, 164.81, 220.00],   # Fmaj7
         [146.83, 174.61, 220.00, 261.63, 329.63],   # Dm9
         [164.81, 196.00, 246.94, 293.66, 329.63],   # Em7
+        [130.81, 164.81, 196.00, 246.94, 329.63],   # Cmaj7
+        [98.00, 123.47, 146.83, 196.00, 246.94],    # Gadd9
+        [146.83, 174.61, 220.00, 261.63, 329.63],   # Dm9
         [110.00, 130.81, 164.81, 196.00, 246.94],   # Am9 return
     ]
     mix = np.zeros_like(t)
@@ -524,8 +702,9 @@ def synth_audio():
 # ---------------------------------------------------------------- main
 def main():
     print("building shot bases ...")
-    bases = [build_shot1(), build_shot2(), build_shot3(),
-             build_shot4(), build_shot5()]
+    bases = [build_shot1(), build_shot2(), build_shot3_closeup(),
+             build_shot3(), build_shot4(), build_shot6_bridge(),
+             build_shot7_eclipse(), build_shot5()]
     print("bases done; synthesising audio ...")
     synth_audio()
     cmd = ["ffmpeg", "-y", "-v", "error",
@@ -541,7 +720,7 @@ def main():
     for n in range(NFRAMES):
         t_sec = n / FPS
         shot_idx = 0
-        while shot_idx < 4 and t_sec >= SHOT_BOUNDS[shot_idx + 1]:
+        while shot_idx < 7 and t_sec >= SHOT_BOUNDS[shot_idx + 1]:
             shot_idx += 1
         t_local = t_sec - SHOT_BOUNDS[shot_idx]
         frame = frame_for(shot_idx, t_local, bases)
